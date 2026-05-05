@@ -38,9 +38,8 @@ We have implemented a `Makefile` for a fully automated, plug-and-play experience
 
 ### 1. Clone and Deploy
 ```bash
-cd labs/01-nre-orchestrator
-export GEMINI_API_KEY="your-api-key"
-export OPENAI_API_KEY="your-api-key"
+cp .env.example .env
+# Edit .env with your specific API keys and Database secrets if you wish to override the mocks
 make deploy
 ```
 This single command will:

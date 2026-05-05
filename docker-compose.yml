@@ -6,7 +6,7 @@ services:
     environment:
       - POSTGRES_DB=netbox
       - POSTGRES_USER=netbox
-      - POSTGRES_PASSWORD=netbox_password
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-netbox_password}
     volumes:
       - netbox-postgres-data:/var/lib/postgresql/data
     restart: unless-stopped
@@ -29,7 +29,7 @@ services:
       - DB_HOST=postgres
       - DB_NAME=netbox
       - DB_USER=netbox
-      - DB_PASSWORD=netbox_password
+      - DB_PASSWORD=${POSTGRES_PASSWORD:-netbox_password}
       - REDIS_HOST=redis
       - REDIS_PASSWORD=
       - REDIS_CACHE_HOST=redis-cache
@@ -38,7 +38,7 @@ services:
       - ALLOWED_HOSTS=*
       - SUPERUSER_NAME=admin
       - SUPERUSER_EMAIL=admin@reconciler.local
-      - SUPERUSER_PASSWORD=admin
+      - SUPERUSER_PASSWORD=${SUPERUSER_PASSWORD:-admin}
     ports:
       - "8000:8080"
     restart: unless-stopped
@@ -60,7 +60,7 @@ services:
     command: ["./reconciler-agent"]
     environment:
       - NETBOX_URL=http://localhost:8000
-      - NETBOX_TOKEN=supersecretkeyreconciler12345
+      - NETBOX_TOKEN=${NETBOX_TOKEN:-supersecretkeyreconciler12345}
     depends_on:
       - netbox
     restart: unless-stopped
