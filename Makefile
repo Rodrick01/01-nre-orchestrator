@@ -1,32 +1,28 @@
-.PHONY: all build deploy destroy logs
+.PHONY: all build test deploy destroy logs
 
-# Variables
 CLAB_TOPO := topology.yaml
-DOCKER_COMPOSE := docker-compose.yml
+COMPOSE   := docker compose -f docker-compose.yml
 
 all: deploy
 
-# Construir las imágenes locales si es necesario
+# Build the image that holds both agents.
 build:
 	docker build -t nre-agents:latest .
 
-# Despliegue completo: Levantar NetBox/DBs -> Desplegar Fabric -> Levantar Agentes
-deploy: build
-	@echo "🚀 Iniciando despliegue Zero-Touch del Laboratorio NRE..."
-	docker compose -f $(DOCKER_COMPOSE) up -d postgres redis redis-cache netbox
-	@echo "⏳ Esperando a que NetBox inicialice..."
-	sleep 5
-	sudo clab deploy -t $(CLAB_TOPO)
-	@echo "🤖 Levantando agentes de AI y Reconciliación..."
-	docker compose -f $(DOCKER_COMPOSE) up -d aico reconciler
-	@echo "✅ Despliegue completado con éxito."
+test:
+	go test ./...
 
-# Destrucción limpia del laboratorio
+# Start NetBox, deploy the fabric and start the agents.
+# NetBox takes a while to come up: the agents restart until it answers.
+deploy: build
+	$(COMPOSE) up -d postgres redis redis-cache netbox
+	sudo clab deploy -t $(CLAB_TOPO)
+	$(COMPOSE) up -d aico reconciler
+
+# Remove the fabric, the containers and the NetBox data.
 destroy:
-	@echo "🧹 Destruyendo laboratorio..."
 	sudo clab destroy -t $(CLAB_TOPO) --cleanup
-	docker compose -f $(DOCKER_COMPOSE) down -v
-	@echo "✅ Laboratorio limpiado."
+	$(COMPOSE) down -v
 
 logs:
-	docker compose -f $(DOCKER_COMPOSE) logs -f aico reconciler
+	$(COMPOSE) logs -f aico reconciler

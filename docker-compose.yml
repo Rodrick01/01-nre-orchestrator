@@ -1,4 +1,5 @@
-version: '3.8'
+# Lab stack: NetBox with its database and caches, plus the two agents.
+# Every credential below is a lab default. Override them in a .env file (see .env.example).
 
 services:
   postgres:
@@ -34,11 +35,15 @@ services:
       - REDIS_PASSWORD=
       - REDIS_CACHE_HOST=redis-cache
       - REDIS_CACHE_PASSWORD=
-      - SECRET_KEY=supersecretkeyreconciler12345
+      # NetBox refuses to start with a secret key shorter than 50 characters.
+      - SECRET_KEY=${NETBOX_SECRET_KEY:-lab-only-secret-key-change-it-before-any-real-use-0123456789}
       - ALLOWED_HOSTS=*
+      - SKIP_SUPERUSER=false
       - SUPERUSER_NAME=admin
       - SUPERUSER_EMAIL=admin@reconciler.local
       - SUPERUSER_PASSWORD=${SUPERUSER_PASSWORD:-admin}
+      # The token the reconciler uses is created together with the superuser.
+      - SUPERUSER_API_TOKEN=${NETBOX_TOKEN:-0123456789abcdef0123456789abcdef01234567}
     ports:
       - "8000:8080"
     restart: unless-stopped
@@ -47,12 +52,14 @@ services:
     image: nre-agents:latest
     command: ["./aico-agent"]
     environment:
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-""}
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-""}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-}
     depends_on:
       - netbox
     restart: unless-stopped
-    # Para poder acceder a las IPs de Containerlab, a menudo se usa:
+    # Host networking, to reach the management addresses that Containerlab creates.
     network_mode: "host"
 
   reconciler:
@@ -60,10 +67,11 @@ services:
     command: ["./reconciler-agent"]
     environment:
       - NETBOX_URL=http://localhost:8000
-      - NETBOX_TOKEN=${NETBOX_TOKEN:-supersecretkeyreconciler12345}
+      - NETBOX_TOKEN=${NETBOX_TOKEN:-0123456789abcdef0123456789abcdef01234567}
     depends_on:
       - netbox
-    restart: unless-stopped
+    # The reconciler runs once and exits: it is started again until NetBox answers.
+    restart: on-failure
     network_mode: "host"
 
 volumes:
