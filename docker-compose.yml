@@ -1,5 +1,33 @@
-# Lab stack: NetBox with its database and caches, plus the two agents.
-# Every credential below is a lab default. Override them in a .env file (see .env.example).
+# Lab stack: NetBox with its database and caches, plus the agents.
+#
+# Every credential below is a lab default and is public: the NetBox token is the default
+# of the netbox-docker project, and admin / NokiaSrl1! is the login Containerlab gives SR
+# Linux. Override them in a .env file (see .env.example).
+#
+# The agents use host networking. Containerlab writes the names of the routers
+# (clab-datacenter-fabric-spine1 and so on) to /etc/hosts on the host, and with host
+# networking Docker copies that file into the container when it starts. So the fabric must
+# be deployed before the agents start, which is the order of "make deploy".
+
+# Settings the agents share to reach the routers over gNMI. An empty address template
+# means the default of the agents, clab-datacenter-fabric-{hostname}:57400.
+x-gnmi-environment: &gnmi-environment
+  GNMI_ADDRESS_TEMPLATE: ${GNMI_ADDRESS_TEMPLATE:-}
+  GNMI_USERNAME: ${GNMI_USERNAME:-admin}
+  GNMI_PASSWORD: ${GNMI_PASSWORD:-NokiaSrl1!}
+  GNMI_CA_FILE: /etc/fabric/ca.pem
+  GNMI_TLS_SKIP_VERIFY: ${GNMI_TLS_SKIP_VERIFY:-false}
+
+# The certificate authority that Containerlab creates for the lab and signs the
+# certificates of the routers with. Docker refuses to start the agent when the file is
+# missing, which means the fabric is not deployed yet.
+x-fabric-ca: &fabric-ca
+  type: bind
+  source: ./clab-datacenter-fabric/.tls/ca/ca.pem
+  target: /etc/fabric/ca.pem
+  read_only: true
+  bind:
+    create_host_path: false
 
 services:
   postgres:
@@ -42,37 +70,57 @@ services:
       - SUPERUSER_NAME=admin
       - SUPERUSER_EMAIL=admin@reconciler.local
       - SUPERUSER_PASSWORD=${SUPERUSER_PASSWORD:-admin}
-      # The token the reconciler uses is created together with the superuser.
+      # The token the agents use is created together with the superuser.
       - SUPERUSER_API_TOKEN=${NETBOX_TOKEN:-0123456789abcdef0123456789abcdef01234567}
     ports:
       - "8000:8080"
     restart: unless-stopped
 
-  aico:
+  # Creates the lab inventory in NetBox and exits. It waits for NetBox to answer, which
+  # takes a few minutes on the first start. Run it with "make seed".
+  seed:
     image: nre-agents:latest
-    command: ["./aico-agent"]
+    command: ["./seed"]
+    profiles: ["tools"]
     environment:
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-}
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GEMINI_MODEL=${GEMINI_MODEL:-}
-    depends_on:
-      - netbox
-    restart: unless-stopped
-    # Host networking, to reach the management addresses that Containerlab creates.
+      - NETBOX_URL=http://localhost:8000
+      - NETBOX_TOKEN=${NETBOX_TOKEN:-0123456789abcdef0123456789abcdef01234567}
+    restart: "no"
     network_mode: "host"
 
   reconciler:
     image: nre-agents:latest
     command: ["./reconciler-agent"]
     environment:
-      - NETBOX_URL=http://localhost:8000
-      - NETBOX_TOKEN=${NETBOX_TOKEN:-0123456789abcdef0123456789abcdef01234567}
+      <<: *gnmi-environment
+      NETBOX_URL: http://localhost:8000
+      NETBOX_TOKEN: ${NETBOX_TOKEN:-0123456789abcdef0123456789abcdef01234567}
+    volumes:
+      - *fabric-ca
     depends_on:
       - netbox
-    # The reconciler runs once and exits: it is started again until NetBox answers.
+    # The reconciler runs once and exits. It exits with an error while NetBox or a router
+    # does not answer, and is started again until a run reconciles every node.
     restart: on-failure
+    network_mode: "host"
+
+  aico:
+    image: nre-agents:latest
+    command: ["./aico-agent"]
+    environment:
+      <<: *gnmi-environment
+      AICO_TARGETS: ${AICO_TARGETS:-spine1,spine2,leaf1,leaf2}
+      AICO_PROPOSALS_DIR: /home/agent/proposals
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+    volumes:
+      - *fabric-ca
+      - aico-proposals:/home/agent/proposals
+    restart: unless-stopped
     network_mode: "host"
 
 volumes:
   netbox-postgres-data:
+  aico-proposals:

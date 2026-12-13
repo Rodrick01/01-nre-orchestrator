@@ -2,11 +2,16 @@
 *.exe
 aico-agent
 reconciler-agent
+/seed
+bin/
 *.test
 *.out
 
 # Containerlab runtime directory
 clab-*/
+
+# Proposals written by aico when it runs from a shell
+proposals/
 
 # Local environment
 .env
