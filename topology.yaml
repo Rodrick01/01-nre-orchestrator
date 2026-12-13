@@ -1,22 +1,27 @@
+# Clos fabric with two spines and two leaves. Every spine connects to every leaf and the
+# spines do not connect to each other.
+#
+# The 7220 IXR types run without a license. The chassis types (7250 IXR) need one.
 name: datacenter-fabric
 
 topology:
   kinds:
-    srl:
-      image: ghcr.io/nokia/srlinux
-      type: ixr6
+    nokia_srlinux:
+      image: ghcr.io/nokia/srlinux:26.7.2
   nodes:
     spine1:
-      kind: srl
+      kind: nokia_srlinux
+      type: ixr-d3l
     spine2:
-      kind: srl
+      kind: nokia_srlinux
+      type: ixr-d3l
     leaf1:
-      kind: srl
+      kind: nokia_srlinux
+      type: ixr-d2l
     leaf2:
-      kind: srl
+      kind: nokia_srlinux
+      type: ixr-d2l
   links:
-    # Topología Clos / Spine-Leaf estricta
-    # Los spines se conectan a todos los leafs, pero no entre sí.
     - endpoints: ["spine1:e1-1", "leaf1:e1-1"]
     - endpoints: ["spine1:e1-2", "leaf2:e1-1"]
     - endpoints: ["spine2:e1-1", "leaf1:e1-2"]
