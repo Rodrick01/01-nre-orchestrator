@@ -1,3 +1,4 @@
+// Package ipam derives the BGP ASN and the loopback of a node from its hostname.
 package ipam
 
 import (
@@ -6,18 +7,23 @@ import (
 	"strconv"
 )
 
-// Constantes maestras para la red
+// Numbering plan of the fabric. Spines share one ASN, so a route learned from a spine is
+// never accepted by another spine. Each leaf has its own ASN.
 const (
-	SpineBaseASN     uint32 = 65000
-	LeafBaseASN      uint32 = 65100
-	LoopbackBaseIPv4 string = "10.0.0."
-	SpineOffset      int    = 10  // Spines empiezan en 10.0.0.11
-	LeafOffset       int    = 100 // Leafs empiezan en 10.0.0.101
+	spineASN       uint32 = 65000
+	leafBaseASN    uint32 = 65100
+	loopbackPrefix        = "10.0.0."
+
+	// Spines take 10.0.0.10 to 10.0.0.99 and leaves 10.0.0.100 to 10.0.0.254.
+	spineOffset = 10
+	leafOffset  = 100
+	maxSpineID  = 89
+	maxLeafID   = 154
 )
 
-var nameRegex = regexp.MustCompile(`^(spine|leaf)(\d+)$`)
+var hostnamePattern = regexp.MustCompile(`^(spine|leaf)(\d+)$`)
 
-// NetworkAttributes contiene los parámetros auto-calculados de un nodo.
+// NetworkAttributes is what the plan assigns to one node.
 type NetworkAttributes struct {
 	Role     string
 	ID       int
@@ -25,37 +31,34 @@ type NetworkAttributes struct {
 	Loopback string
 }
 
-// DeterministicAllocate calcula el ASN y Loopback matemáticamente basado en el hostname.
-// Esto elimina la necesidad de asignar IPs manualmente; el sistema se "calcula a sí mismo".
+// DeterministicAllocate returns the ASN and the loopback of the node named hostname. The
+// name must be "spine" or "leaf" followed by a number that fits the plan.
 func DeterministicAllocate(hostname string) (*NetworkAttributes, error) {
-	matches := nameRegex.FindStringSubmatch(hostname)
-	if len(matches) != 3 {
-		return nil, fmt.Errorf("hostname %s no cumple el estándar (ej. spine1, leaf2)", hostname)
+	matches := hostnamePattern.FindStringSubmatch(hostname)
+	if matches == nil {
+		return nil, fmt.Errorf("hostname %q does not look like spine1 or leaf2", hostname)
 	}
 
 	role := matches[1]
-	idStr := matches[2]
-
-	id, err := strconv.Atoi(idStr)
+	id, err := strconv.Atoi(matches[2])
 	if err != nil {
-		return nil, fmt.Errorf("error parseando ID de nodo: %w", err)
+		return nil, fmt.Errorf("hostname %q: %w", hostname, err)
 	}
 
-	attr := &NetworkAttributes{
-		Role: role,
-		ID:   id,
-	}
-
+	attrs := &NetworkAttributes{Role: role, ID: id}
 	switch role {
 	case "spine":
-		// Todos los Spines BGP en esta arquitectura particular comparten el mismo ASN para no reflejar rutas entre ellos
-		attr.ASN = SpineBaseASN
-		attr.Loopback = fmt.Sprintf("%s%d/32", LoopbackBaseIPv4, SpineOffset+id)
+		if id > maxSpineID {
+			return nil, fmt.Errorf("hostname %q: the plan has room for spines 0 to %d", hostname, maxSpineID)
+		}
+		attrs.ASN = spineASN
+		attrs.Loopback = fmt.Sprintf("%s%d/32", loopbackPrefix, spineOffset+id)
 	case "leaf":
-		// Los Leafs necesitan un ASN único para eBGP multi-path (ECMP)
-		attr.ASN = LeafBaseASN + uint32(id)
-		attr.Loopback = fmt.Sprintf("%s%d/32", LoopbackBaseIPv4, LeafOffset+id)
+		if id > maxLeafID {
+			return nil, fmt.Errorf("hostname %q: the plan has room for leaves 0 to %d", hostname, maxLeafID)
+		}
+		attrs.ASN = leafBaseASN + uint32(id)
+		attrs.Loopback = fmt.Sprintf("%s%d/32", loopbackPrefix, leafOffset+id)
 	}
-
-	return attr, nil
+	return attrs, nil
 }

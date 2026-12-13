@@ -1,6 +1,9 @@
 package ipam
 
-import "testing"
+import (
+	"net/netip"
+	"testing"
+)
 
 func TestDeterministicAllocate(t *testing.T) {
 	tests := []struct {
@@ -12,8 +15,10 @@ func TestDeterministicAllocate(t *testing.T) {
 	}{
 		{"spine1", "spine", 1, 65000, "10.0.0.11/32"},
 		{"spine2", "spine", 2, 65000, "10.0.0.12/32"},
+		{"spine89", "spine", 89, 65000, "10.0.0.99/32"},
 		{"leaf1", "leaf", 1, 65101, "10.0.0.101/32"},
 		{"leaf12", "leaf", 12, 65112, "10.0.0.112/32"},
+		{"leaf154", "leaf", 154, 65254, "10.0.0.254/32"},
 	}
 
 	for _, tt := range tests {
@@ -26,6 +31,9 @@ func TestDeterministicAllocate(t *testing.T) {
 				t.Errorf("got %+v, want role=%s id=%d asn=%d loopback=%s",
 					*got, tt.role, tt.id, tt.asn, tt.loopback)
 			}
+			if _, err := netip.ParsePrefix(got.Loopback); err != nil {
+				t.Errorf("the loopback %q is not a valid prefix: %v", got.Loopback, err)
+			}
 		})
 	}
 }
@@ -35,6 +43,17 @@ func TestDeterministicAllocateRejectsUnknownNames(t *testing.T) {
 		t.Run(hostname, func(t *testing.T) {
 			if _, err := DeterministicAllocate(hostname); err == nil {
 				t.Errorf("expected an error for %q", hostname)
+			}
+		})
+	}
+}
+
+func TestDeterministicAllocateRejectsNumbersOutsideThePlan(t *testing.T) {
+	// leaf156 used to get 10.0.0.256, which is not an address.
+	for _, hostname := range []string{"spine90", "leaf155", "leaf156", "leaf99999999999999999999"} {
+		t.Run(hostname, func(t *testing.T) {
+			if got, err := DeterministicAllocate(hostname); err == nil {
+				t.Errorf("expected an error for %q, got %+v", hostname, *got)
 			}
 		})
 	}
