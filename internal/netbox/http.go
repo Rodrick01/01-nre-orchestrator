@@ -5,168 +5,148 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 )
 
-// httpClient es la implementación concreta de la interfaz Client.
-// Es un struct minúsculo pasado por valor o referencia (según el caso),
-// pero aquí usamos puntero porque alberga un http.Client subyacente stateful.
+const (
+	// pageSize is how many devices are asked for in one request.
+	pageSize = 100
+
+	// maxErrorBody caps how much of an error response is kept for the error message.
+	maxErrorBody = 512
+)
+
+// httpClient talks to the NetBox REST API.
 type httpClient struct {
 	baseURL string
 	token   string
 	client  *http.Client
 }
 
-// NetboxDeviceResponse mapea la respuesta EXACTA de la API de NetBox v3.7
-// endpoint: GET /api/dcim/devices/
-//
-// ¿Por qué definimos la estructura así y no usamos structs genéricos dinámicos (map[string]interface{})?
-//  1. Memory Safety: Usar map[string]interface{} dispara "Heap Allocations" inmensas en Go,
-//     causando ciclos salvajes en el Garbage Collector.
-//  2. Type Safety: Si NetBox cambia el schema y borra un campo, uncast de maps crashea (Panic).
-//     Definiendo structs estrictos ganamos robustez a nivel de compilación. Las tags de JSON mapean.
-type NetboxDeviceResponse struct {
-	Count    int            `json:"count"`
-	Next     *string        `json:"next"`
-	Previous *string        `json:"previous"`
-	Results  []NetboxDevice `json:"results"`
-}
-
-type NetboxDevice struct {
-	ID         int    `json:"id"`
-	Name       string `json:"name"`
-	DeviceRole struct {
-		Slug string `json:"slug"`
-	} `json:"device_role"`
-}
-
-// NewHTTPClient inicializa el cliente inyectando la configuración.
+// NewHTTPClient returns a Client for the NetBox at baseURL.
 func NewHTTPClient(baseURL, token string) Client {
-	// Tuned Transport (SRE Best Practice)
-	//
-	// ¿Por qué no usamos http.DefaultClient?
-	// http.DefaultClient no tiene timeouts explícitos por socket (solo el timeout de capa 7).
-	// Si un Target no responde (Time-Wait), el socket TCP se queda "colgado" para siempre (goroutine leak).
-	// Por ende, generamos nuestro propio client con transporte tuneado: limitando IdleConnections y controlando los Timeouts H2/TLS.
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.MaxIdleConns = 100
-	t.MaxConnsPerHost = 100
-	t.MaxIdleConnsPerHost = 100
-
 	return &httpClient{
-		baseURL: baseURL,
+		baseURL: strings.TrimRight(baseURL, "/"),
 		token:   token,
-		client: &http.Client{
-			Timeout:   10 * time.Second, // Hard timeout global para toda la request
-			Transport: t,
-		},
+		client:  &http.Client{Timeout: 10 * time.Second},
 	}
 }
 
-// FetchDesiredState implementa la recolección del inventario llamando a /api/dcim/devices/
+// roleRef is how NetBox nests a role inside a device.
+type roleRef struct {
+	Slug string `json:"slug"`
+}
+
+// device is the part of a NetBox device that the reconciler uses. NetBox renamed
+// "device_role" to "role" in 3.6 and dropped the old name in 4.0: both are read.
+type device struct {
+	Name       string  `json:"name"`
+	Role       roleRef `json:"role"`
+	DeviceRole roleRef `json:"device_role"`
+}
+
+func (d device) roleSlug() string {
+	if d.Role.Slug != "" {
+		return d.Role.Slug
+	}
+	return d.DeviceRole.Slug
+}
+
+// page is the envelope NetBox wraps every list in.
+type page[T any] struct {
+	Count   int     `json:"count"`
+	Next    *string `json:"next"`
+	Results []T     `json:"results"`
+}
+
+// FetchDesiredState implements Client. It asks NetBox for the spines and the leaves and
+// walks every page of the answer.
 func (hc *httpClient) FetchDesiredState(ctx context.Context) ([]*DeviceState, error) {
-	// Construimos la URL segura
-	reqURL, err := url.Parse(fmt.Sprintf("%s/api/dcim/devices/", hc.baseURL))
-	if err != nil {
-		return nil, fmt.Errorf("URL mal formada: %w", err)
+	var states []*DeviceState
+
+	for offset := 0; ; {
+		query := url.Values{
+			"role":   {"spine", "leaf"},
+			"limit":  {strconv.Itoa(pageSize)},
+			"offset": {strconv.Itoa(offset)},
+		}
+
+		var devices page[device]
+		if err := hc.get(ctx, "/api/dcim/devices/", query, &devices); err != nil {
+			return nil, fmt.Errorf("listing devices: %w", err)
+		}
+
+		for _, d := range devices.Results {
+			// NetBox allows devices without a name: there is nothing to reconcile in one.
+			if d.Name == "" {
+				continue
+			}
+			states = append(states, &DeviceState{Hostname: d.Name, Role: d.roleSlug()})
+		}
+
+		if devices.Next == nil || len(devices.Results) == 0 {
+			return states, nil
+		}
+		offset += len(devices.Results)
 	}
-
-	// Filtraremos solo Spines y Leafs enviando Queries en la URL, no filtrando en Go (Offloading).
-	// Es mejor traer poca data de la red que traer toda la BD a la RAM y luego tirar la que no sirve.
-	q := reqURL.Query()
-	q.Add("role", "spine")
-	q.Add("role", "leaf")
-	reqURL.RawQuery = q.Encode()
-
-	// Creamos un Request asociado fuertemente al contexto para admitir cancelaciones tempranas.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
-	if err != nil {
-		return nil, fmt.Errorf("error construyendo Http Request a NetBox: %w", err)
-	}
-
-	// Headers inmutables HTTP.
-	req.Header.Set("Authorization", fmt.Sprintf("Token %s", hc.token))
-	req.Header.Set("Accept", "application/json")
-
-	// Trigger I/O en la red.
-	resp, err := hc.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("fallo conexion de red hacia NetBox: %w", err)
-	}
-
-	// SRE Best Practice: DEFER body close para no leekear FDs en el O.S.
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Netbox respondio error HTTP %d", resp.StatusCode)
-	}
-
-	// ¿Decode Streamer vs ReadAll?
-	// Si bien ioutil.ReadAll lo carga todo en RAM, es malo para archivos grandes.
-	// Al ser una API JSON limitada y conocida (Paginada de a 50 ítems por ej.),
-	// cargar un chunk en RAM con json.NewDecoder().Decode() es eficiente y flat.
-	var apiResponse NetboxDeviceResponse
-	if err := json.NewDecoder(resp.Body).Decode(&apiResponse); err != nil {
-		return nil, fmt.Errorf("falla decodificando payload JSON: %w", err)
-	}
-
-	// Transformación de Capa Dominio (DTO a Entidad)
-	states := make([]*DeviceState, 0, len(apiResponse.Results))
-	for _, rawDev := range apiResponse.Results {
-		// Nótese que aquí devolvemos un estado incompleto, pero en un diseño real,
-		// llamaríamos en concurrencia a GetDeviceASN y GetDeviceLoopback para hidratarlo (hydrating).
-		states = append(states, &DeviceState{
-			Hostname: rawDev.Name,
-			Role:     rawDev.DeviceRole.Slug,
-			// ASN y Loopback idealmente se mapean de Custom Fields o Prefijos asignados a sus interfaces.
-		})
-	}
-
-	return states, nil
 }
 
-// GetDeviceASN extrae el ASN BGP mapeado.
-// Requiere mapear ConfigContexts o CustomFields específicos de cada NetBox instance.
-func (hc *httpClient) GetDeviceASN(ctx context.Context, hostname string) (uint32, error) {
-	return 0, nil
-}
-
-// GetDeviceLoopback rastrea el endpoint de IPAM
-func (hc *httpClient) GetDeviceLoopback(ctx context.Context, hostname string) (string, error) {
-	return "", nil
-}
-
-// IPAMRequest define la estructura estricta para evitar Heap Allocations masivas
-// que ocurrirían si usaramos map[string]interface{}.
-type IPAMRequest struct {
+// ipAddress is the body of a new IP address.
+type ipAddress struct {
 	Address     string `json:"address"`
 	Status      string `json:"status"`
 	Description string `json:"description"`
 }
 
-// EnsureLoopbackExists es un método imperativo encargado de INYECTAR el cálculo determinístico.
-// Endpoint: POST /api/ipam/ip-addresses/
-func (hc *httpClient) EnsureLoopbackExists(ctx context.Context, hostname string, address string) error {
-	payload := IPAMRequest{
+// EnsureLoopbackExists implements Client. NetBox accepts duplicate addresses by default,
+// so it looks the address up first and creates it only when it is missing.
+func (hc *httpClient) EnsureLoopbackExists(ctx context.Context, hostname, address string) error {
+	var existing page[json.RawMessage]
+	if err := hc.get(ctx, "/api/ipam/ip-addresses/", url.Values{"address": {address}}, &existing); err != nil {
+		return fmt.Errorf("looking up %s: %w", address, err)
+	}
+	if existing.Count > 0 {
+		return nil
+	}
+
+	body, err := json.Marshal(ipAddress{
 		Address:     address,
 		Status:      "active",
-		Description: fmt.Sprintf("Auto-Provisioned Loopback for %s via IPAM Reconciler", hostname),
-	}
-
-	body, err := json.Marshal(payload)
+		Description: "Loopback of " + hostname,
+	})
 	if err != nil {
-		return fmt.Errorf("falla serializando IPAMRequest a JSON: %w", err)
+		return fmt.Errorf("encoding %s: %w", address, err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/api/ipam/ip-addresses/", hc.baseURL), bytes.NewBuffer(body))
+	req, err := hc.newRequest(ctx, http.MethodPost, "/api/ipam/ip-addresses/", nil, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("falla construyendo Http Request IPAM: %w", err)
+		return err
 	}
-
-	req.Header.Set("Authorization", fmt.Sprintf("Token %s", hc.token))
 	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := hc.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("creating %s: %w", address, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		return fmt.Errorf("creating %s: %w", address, statusError(resp))
+	}
+	return nil
+}
+
+// get sends a GET request and decodes the JSON answer into out.
+func (hc *httpClient) get(ctx context.Context, path string, query url.Values, out any) error {
+	req, err := hc.newRequest(ctx, http.MethodGet, path, query, nil)
+	if err != nil {
+		return err
+	}
 
 	resp, err := hc.client.Do(req)
 	if err != nil {
@@ -174,11 +154,32 @@ func (hc *httpClient) EnsureLoopbackExists(ctx context.Context, hostname string,
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusBadRequest {
-		// Si es 400, típicamente en IPAM NetBox significa "esta IP ya existe" (Duplicate).
-		// Lo consideramos idempotente.
-		return nil
+	if resp.StatusCode != http.StatusOK {
+		return statusError(resp)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("decoding the response: %w", err)
+	}
+	return nil
+}
+
+func (hc *httpClient) newRequest(ctx context.Context, method, path string, query url.Values, body io.Reader) (*http.Request, error) {
+	target := hc.baseURL + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
 	}
 
-	return fmt.Errorf("falla inyeccion IPAM NetBox (HTTP %d)", resp.StatusCode)
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
+	if err != nil {
+		return nil, fmt.Errorf("building the request: %w", err)
+	}
+	req.Header.Set("Authorization", "Token "+hc.token)
+	req.Header.Set("Accept", "application/json")
+	return req, nil
+}
+
+// statusError describes an unexpected status, with the start of the response body.
+func statusError(resp *http.Response) error {
+	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+	return fmt.Errorf("NetBox answered HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
 }
