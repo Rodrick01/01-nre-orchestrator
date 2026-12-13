@@ -28,7 +28,7 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	logger.InfoContext(ctx, "Iniciando Node Reconciler Tier-1", slog.String("version", "v1.0.0.enterprise"))
+	logger.InfoContext(ctx, "Iniciando Node Reconciler", slog.String("version", "v0.1.0"))
 
 	// 1. Carga de Variables de Entorno Segura (Fail-Fast)
 	// Fallará si falta NETBOX_URL y detendrá el arranque, evitando comportamientos inconsistentes.
