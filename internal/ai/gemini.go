@@ -1,85 +1,95 @@
 package ai
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
+const (
+	// DefaultGeminiModel is used when no model is configured.
+	DefaultGeminiModel   = "gemini-4-hydrogen"
+	defaultGeminiBaseURL = "https://generativelanguage.googleapis.com"
+)
+
+// GeminiProvider calls the Gemini API over REST.
 type GeminiProvider struct {
 	apiKey     string
+	model      string
+	baseURL    string
 	httpClient *http.Client
 }
 
-func NewGeminiProvider(apiKey string) *GeminiProvider {
+// NewGeminiProvider returns a provider for the given key. An empty model means
+// DefaultGeminiModel.
+func NewGeminiProvider(apiKey, model string) *GeminiProvider {
+	if model == "" {
+		model = DefaultGeminiModel
+	}
 	return &GeminiProvider{
-		apiKey: apiKey,
-		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
-		},
+		apiKey:     apiKey,
+		model:      model,
+		baseURL:    defaultGeminiBaseURL,
+		httpClient: &http.Client{Timeout: 120 * time.Second},
 	}
 }
 
-func (p *GeminiProvider) Name() string {
-	return "Google-Gemini"
+// Name implements LLMProvider.
+func (p *GeminiProvider) Name() string { return "gemini" }
+
+type geminiPart struct {
+	Text string `json:"text"`
 }
 
+type geminiContent struct {
+	Parts []geminiPart `json:"parts"`
+}
+
+type geminiRequest struct {
+	Contents []geminiContent `json:"contents"`
+}
+
+type geminiResponse struct {
+	Candidates []struct {
+		Content      geminiContent `json:"content"`
+		FinishReason string        `json:"finishReason"`
+	} `json:"candidates"`
+	PromptFeedback struct {
+		BlockReason string `json:"blockReason"`
+	} `json:"promptFeedback"`
+}
+
+// Ask implements LLMProvider.
 func (p *GeminiProvider) Ask(ctx context.Context, prompt string) (string, error) {
-	type part struct {
-		Text string `json:"text"`
-	}
-	type content struct {
-		Parts []part `json:"parts"`
-	}
-	type payload struct {
-		Contents []content `json:"contents"`
+	if p.apiKey == "" {
+		return "", errors.New("gemini: GEMINI_API_KEY is not set")
 	}
 
-	body := payload{
-		Contents: []content{
-			{Parts: []part{{Text: prompt}}},
-		},
+	url := fmt.Sprintf("%s/v1beta/models/%s:generateContent", p.baseURL, p.model)
+	header := http.Header{"X-Goog-Api-Key": []string{p.apiKey}}
+	request := geminiRequest{Contents: []geminiContent{{Parts: []geminiPart{{Text: prompt}}}}}
+
+	var response geminiResponse
+	if err := postJSON(ctx, p.httpClient, p.Name(), url, header, request, &response); err != nil {
+		return "", err
 	}
 
-	jsonBytes, err := json.Marshal(body)
-	if err != nil {
-		return "", fmt.Errorf("fallo serializando request a Gemini: %w", err)
+	if response.PromptFeedback.BlockReason != "" {
+		return "", fmt.Errorf("gemini blocked the prompt: %s", response.PromptFeedback.BlockReason)
+	}
+	if len(response.Candidates) == 0 {
+		return "", errors.New("gemini returned no candidates")
 	}
 
-	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent?key=%s", p.apiKey)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(jsonBytes))
-	if err != nil {
-		return "", fmt.Errorf("fallo construyendo request Gemini: %w", err)
+	var text strings.Builder
+	for _, part := range response.Candidates[0].Content.Parts {
+		text.WriteString(part.Text)
 	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := p.httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("error de red contactando Google: %w", err)
+	if text.Len() == 0 {
+		return "", fmt.Errorf("gemini returned no text (finish reason %q)", response.Candidates[0].FinishReason)
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Google respondio error HTTP %d", resp.StatusCode)
-	}
-
-	var result map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("fallo decodificando respuesta Gemini: %w", err)
-	}
-
-	candidates, ok := result["candidates"].([]interface{})
-	if !ok || len(candidates) == 0 {
-		return "", fmt.Errorf("formato de respuesta inesperado de Gemini")
-	}
-	firstCandidate := candidates[0].(map[string]interface{})
-	contentMap := firstCandidate["content"].(map[string]interface{})
-	parts := contentMap["parts"].([]interface{})
-	firstPart := parts[0].(map[string]interface{})
-
-	return fmt.Sprintf("%v", firstPart["text"]), nil
+	return text.String(), nil
 }

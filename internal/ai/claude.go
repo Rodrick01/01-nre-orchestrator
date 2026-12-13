@@ -1,85 +1,82 @@
 package ai
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"net/http"
-	"time"
+	"strings"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
 
+const (
+	// DefaultClaudeModel is used when no model is configured.
+	DefaultClaudeModel = "claude-opus-5-5"
+
+	// claudeMaxTokens leaves room for the answer without reaching the timeouts of a
+	// request that is not streamed.
+	claudeMaxTokens = 16000
+)
+
+// ClaudeProvider calls the Claude API through the official Go SDK.
 type ClaudeProvider struct {
-	apiKey     string
-	httpClient *http.Client
+	client anthropic.Client
+	model  string
 }
 
-func NewClaudeProvider(apiKey string) *ClaudeProvider {
+// NewClaudeProvider returns a provider that uses the SDK's own credential lookup
+// (ANTHROPIC_API_KEY, among others). An empty model means DefaultClaudeModel. Extra
+// options go to the SDK client.
+func NewClaudeProvider(model string, opts ...option.RequestOption) *ClaudeProvider {
+	if model == "" {
+		model = DefaultClaudeModel
+	}
 	return &ClaudeProvider{
-		apiKey: apiKey,
-		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
-		},
+		client: anthropic.NewClient(opts...),
+		model:  model,
 	}
 }
 
-func (p *ClaudeProvider) Name() string {
-	return "Anthropic-Claude"
-}
+// Name implements LLMProvider.
+func (p *ClaudeProvider) Name() string { return "claude" }
 
+// Ask implements LLMProvider.
+//
+// The request opts into server-side fallbacks: when the model declines a request for
+// policy reasons, the API may serve it with another model inside the same call. A
+// refusal that still comes back is returned as an error.
 func (p *ClaudeProvider) Ask(ctx context.Context, prompt string) (string, error) {
-	type message struct {
-		Role    string `json:"role"`
-		Content string `json:"content"`
-	}
-	type payload struct {
-		Model     string    `json:"model"`
-		MaxTokens int       `json:"max_tokens"`
-		Messages  []message `json:"messages"`
-	}
-
-	body := payload{
-		Model:     "claude-3-opus-20240229",
-		MaxTokens: 4096,
-		Messages: []message{
-			{Role: "user", Content: prompt},
+	message, err := p.client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
+		Model:     p.model,
+		MaxTokens: claudeMaxTokens,
+		Messages: []anthropic.BetaMessageParam{
+			anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(prompt)),
 		},
-	}
-
-	jsonBytes, err := json.Marshal(body)
+		Betas:     []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01},
+		Fallbacks: anthropic.BetaFallbacksParamOfDefault(),
+	})
 	if err != nil {
-		return "", fmt.Errorf("fallo serializando request a Claude: %w", err)
+		var apiErr *anthropic.Error
+		if errors.As(err, &apiErr) {
+			return "", &StatusError{Provider: p.Name(), Code: apiErr.StatusCode, Body: apiErr.Error()}
+		}
+		return "", fmt.Errorf("claude: sending the request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewBuffer(jsonBytes))
-	if err != nil {
-		return "", fmt.Errorf("fallo construyendo request Claude: %w", err)
+	if message.StopReason == anthropic.BetaStopReasonRefusal {
+		return "", fmt.Errorf("claude declined the request (category %q)", message.StopDetails.Category)
 	}
 
-	req.Header.Set("x-api-key", p.apiKey)
-	req.Header.Set("anthropic-version", "2023-06-01")
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := p.httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("error de red contactando Anthropic: %w", err)
+	// Thinking blocks come before the text and carry no answer: keep the text only.
+	var text strings.Builder
+	for _, block := range message.Content {
+		if textBlock, ok := block.AsAny().(anthropic.BetaTextBlock); ok {
+			text.WriteString(textBlock.Text)
+		}
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Anthropic respondio error HTTP %d", resp.StatusCode)
+	if text.Len() == 0 {
+		return "", fmt.Errorf("claude returned no text (stop reason %q)", message.StopReason)
 	}
-
-	var result map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("fallo decodificando respuesta Claude: %w", err)
-	}
-
-	contentArr, ok := result["content"].([]interface{})
-	if !ok || len(contentArr) == 0 {
-		return "", fmt.Errorf("formato de respuesta inesperado de Claude")
-	}
-	firstBlock := contentArr[0].(map[string]interface{})
-
-	return fmt.Sprintf("%v", firstBlock["text"]), nil
+	return text.String(), nil
 }
