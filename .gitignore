@@ -1,0 +1,12 @@
+# Binaries
+*.exe
+aico-agent
+reconciler-agent
+*.test
+*.out
+
+# Containerlab runtime directory
+clab-*/
+
+# Local environment
+.env
