@@ -1,5 +1,5 @@
 // Command reconciler reads the fabric inventory from NetBox and reconciles every node
-// once.
+// once over gNMI. It exits with an error when a node could not be reconciled.
 package main
 
 import (
@@ -11,6 +11,8 @@ import (
 
 	"datacenter-reconciler/internal/config"
 	"datacenter-reconciler/internal/engine"
+	"datacenter-reconciler/internal/fabric"
+	"datacenter-reconciler/internal/gnmiclient"
 	"datacenter-reconciler/internal/netbox"
 )
 
@@ -25,9 +27,18 @@ func main() {
 		logger.Error("invalid configuration", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
+	gnmiCfg, err := gnmiclient.ConfigFromEnv()
+	if err != nil {
+		logger.Error("invalid configuration", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	if gnmiCfg.SkipVerify {
+		logger.Warn("GNMI_TLS_SKIP_VERIFY is set: the certificates of the routers are not verified")
+	}
 
 	client := netbox.NewHTTPClient(cfg.NetboxURL, cfg.NetboxToken)
-	reconciler := engine.NewReconciler(logger, client, cfg.MaxWorkers, cfg.NodeTimeout)
+	controller := fabric.NewController(logger, gnmiCfg)
+	reconciler := engine.NewReconciler(logger, client, controller, cfg.MaxWorkers, cfg.NodeTimeout)
 
 	if err := reconciler.Run(ctx); err != nil {
 		logger.Error("reconciliation failed", slog.String("error", err.Error()))
