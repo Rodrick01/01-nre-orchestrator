@@ -1,4 +1,4 @@
-.PHONY: all build test deploy seed reconcile destroy logs
+.PHONY: all build test deploy seed reconcile e2e diagnostics destroy logs
 
 CLAB_TOPO := topology.yaml
 COMPOSE   := docker compose -f docker-compose.yml
@@ -28,6 +28,14 @@ seed:
 # Run the reconciler once more and show its log.
 reconcile:
 	$(COMPOSE) run --rm reconciler
+
+# Deploy the lab and check it against the routers. See scripts/e2e.sh for what it needs.
+e2e:
+	bash scripts/e2e.sh
+
+# Print the state of the lab: containers, logs and the configuration of the routers.
+diagnostics:
+	bash scripts/diagnostics.sh
 
 # Remove the fabric, the containers, the NetBox data and the proposals.
 destroy:

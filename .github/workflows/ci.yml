@@ -2,11 +2,15 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'work/**']
   pull_request:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   go:
@@ -20,8 +24,10 @@ jobs:
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
+      # The tests in e2e/ are behind a build tag: they are vetted here and run in the e2e job.
+      - run: go vet -tags e2e ./e2e/
       - run: go build ./...
-      - run: go test ./...
+      - run: go test -race ./...
 
   image:
     name: container image
@@ -29,3 +35,37 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker build -t nre-agents:ci .
+
+  e2e:
+    name: end to end on SR Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CONTAINERLAB_VERSION: 0.83.0
+      GNMIC_VERSION: 0.50.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install Containerlab and gnmic
+        run: |
+          set -euo pipefail
+          # install REPOSITORY VERSION PACKAGE downloads a release package, checks it against
+          # the checksums of the release and installs it.
+          install() {
+            local url="https://github.com/$1/releases/download/v$2"
+            curl -fsSL -o "/tmp/$3" "$url/$3"
+            curl -fsSL -o "/tmp/$3.checksums" "$url/checksums.txt"
+            (cd /tmp && grep " $3\$" "$3.checksums" | sha256sum --check --strict -)
+            sudo dpkg -i "/tmp/$3"
+          }
+          install srl-labs/containerlab "$CONTAINERLAB_VERSION" "containerlab_${CONTAINERLAB_VERSION}_linux_amd64.deb"
+          install openconfig/gnmic "$GNMIC_VERSION" "gnmic_${GNMIC_VERSION}_Linux_x86_64.deb"
+          containerlab version
+          gnmic version
+      - name: Deploy the lab and check it against the routers
+        run: make e2e
+      - name: State of the lab
+        if: always()
+        run: make diagnostics
