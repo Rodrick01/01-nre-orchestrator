@@ -1,5 +1,7 @@
 # 01-nre-orchestrator
 
+[![ci](https://github.com/Rodrick01/01-nre-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/Rodrick01/01-nre-orchestrator/actions/workflows/ci.yml)
+
 Two network automation agents for a small spine-leaf fabric on Containerlab (Nokia SR
 Linux), with NetBox as the inventory.
 
@@ -35,19 +37,18 @@ Not real yet:
 
 ## Status
 
-Checked on 2026-12-13 with Go 1.26.
-
-- `go build ./...` and `go vet ./...` pass.
-- There are no tests.
-- `make deploy` is not verified end to end. Two things need fixing first: the Dockerfile
-  copies a `go.sum` that is not in the repo, and `docker-compose.yml` passes
-  `OPENAI_API_KEY` while `aico` reads `ANTHROPIC_API_KEY`.
+- CI runs `gofmt`, `go vet`, `go build`, `go test` and the container image build on every
+  push.
+- The only tests are for the ASN and loopback allocation.
+- `make deploy` has not been run end to end.
+- The allocation has no upper bound: `leaf156` would get the invalid address
+  `10.0.0.256/32`.
 - The credentials in `docker-compose.yml` and `.env.example` are lab defaults.
 
 ## Run
 
 ```bash
-go build ./...
+go test ./...
 NETBOX_URL=http://localhost:8000 NETBOX_TOKEN=<token> go run ./cmd/reconciler
 ```
 
@@ -55,5 +56,5 @@ NETBOX_URL=http://localhost:8000 NETBOX_TOKEN=<token> go run ./cmd/reconciler
 
 - Real gNMI Get and Set against SR Linux.
 - Real telemetry in place of the simulated sensors.
-- Tests for the allocator and the reconciler.
+- Tests for the reconciler, and a bound on the allocation.
 - The model limited to proposing a change. A rule or a person applies it.
