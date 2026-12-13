@@ -113,6 +113,10 @@ make reconcile  # run the reconciler once more
 make destroy    # remove everything
 ```
 
+NetBox answers at `http://localhost:8000` (`admin` / `admin` by default). It is published
+on the loopback address of the host only, because those defaults are public. To open it
+from another machine, forward the port: `ssh -L 8000:localhost:8000 <host>`.
+
 `make e2e` runs the check of CI on a host where the lab is not deployed yet. It also needs
 Go, `jq`, `curl` and [gnmic](https://gnmic.openconfig.net).
 

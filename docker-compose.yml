@@ -72,8 +72,9 @@ services:
       - SUPERUSER_PASSWORD=${SUPERUSER_PASSWORD:-admin}
       # The token the agents use is created together with the superuser.
       - SUPERUSER_API_TOKEN=${NETBOX_TOKEN:-0123456789abcdef0123456789abcdef01234567}
+    # Only on the loopback address of the host: the defaults above are public.
     ports:
-      - "8000:8080"
+      - "127.0.0.1:8000:8080"
     restart: unless-stopped
 
   # Creates the lab inventory in NetBox and exits. It waits for NetBox to answer, which
