@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"sort"
 
-	"datacenter-reconciler/internal/gnmiclient"
-	"datacenter-reconciler/internal/netbox"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/netbox"
 )
 
 // Paths of the SR Linux data model that the reconciler reads and writes. They were taken

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"datacenter-reconciler/internal/netbox"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/netbox"
 )
 
 // fakeNetbox serves a fixed inventory and records the loopbacks it is asked to keep.

@@ -16,10 +16,10 @@ import (
 	"sync"
 	"syscall"
 
-	"datacenter-reconciler/internal/advisor"
-	"datacenter-reconciler/internal/ai"
-	"datacenter-reconciler/internal/gnmiclient"
-	"datacenter-reconciler/internal/sensor"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/advisor"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/ai"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/sensor"
 )
 
 // defaultProposalsDir is where the proposals go when AICO_PROPOSALS_DIR is not set. It is

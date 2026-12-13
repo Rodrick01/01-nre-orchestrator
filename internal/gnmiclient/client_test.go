@@ -13,8 +13,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"datacenter-reconciler/internal/gnmiclient"
-	"datacenter-reconciler/internal/gnmiclient/gnmitest"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient/gnmitest"
 )
 
 // The tests in this file run the client against a gNMI server in the same process, with

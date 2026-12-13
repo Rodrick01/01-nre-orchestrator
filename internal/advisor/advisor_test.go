@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"datacenter-reconciler/internal/sensor"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/sensor"
 )
 
 // scriptedProvider stands in for a model: it answers with a fixed reply and records the

@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"datacenter-reconciler/internal/advisor"
-	"datacenter-reconciler/internal/fabric"
-	"datacenter-reconciler/internal/gnmiclient"
-	"datacenter-reconciler/internal/ipam"
-	"datacenter-reconciler/internal/netbox"
-	"datacenter-reconciler/internal/sensor"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/advisor"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/fabric"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/ipam"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/netbox"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/sensor"
 )
 
 // The test builds one BGP session between spine1 and leaf1 over the link that joins

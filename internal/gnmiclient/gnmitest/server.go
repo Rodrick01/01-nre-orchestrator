@@ -35,7 +35,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
-	"datacenter-reconciler/internal/gnmiclient"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient"
 )
 
 const (

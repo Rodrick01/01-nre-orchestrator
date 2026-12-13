@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"datacenter-reconciler/internal/sensor"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/sensor"
 )
 
 // Proposal is what the advisor writes for one lost session. It is a record for a person

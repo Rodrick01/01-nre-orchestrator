@@ -1,4 +1,4 @@
-module datacenter-reconciler
+module github.com/Rodrick01/01-nre-orchestrator
 
 go 1.26.0
 

@@ -9,11 +9,11 @@ import (
 	"os/signal"
 	"syscall"
 
-	"datacenter-reconciler/internal/config"
-	"datacenter-reconciler/internal/engine"
-	"datacenter-reconciler/internal/fabric"
-	"datacenter-reconciler/internal/gnmiclient"
-	"datacenter-reconciler/internal/netbox"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/config"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/engine"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/fabric"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/netbox"
 )
 
 func main() {

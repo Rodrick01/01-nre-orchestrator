@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"datacenter-reconciler/internal/config"
-	"datacenter-reconciler/internal/netbox"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/config"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/netbox"
 )
 
 const (

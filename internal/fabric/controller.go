@@ -12,8 +12,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"datacenter-reconciler/internal/gnmiclient"
-	"datacenter-reconciler/internal/netbox"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/netbox"
 )
 
 // Controller reconciles routers. It opens one gNMI connection per call.

@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"datacenter-reconciler/internal/ipam"
-	"datacenter-reconciler/internal/netbox"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/ipam"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/netbox"
 )
 
 // Fabric is what the reconciler needs from the layer that configures the routers.

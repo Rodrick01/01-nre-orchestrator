@@ -12,8 +12,8 @@ import (
 	"log/slog"
 	"time"
 
-	"datacenter-reconciler/internal/ai"
-	"datacenter-reconciler/internal/sensor"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/ai"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/sensor"
 )
 
 // mitigationTimeout bounds the two model calls made for one event.

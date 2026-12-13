@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"datacenter-reconciler/internal/gnmiclient"
-	"datacenter-reconciler/internal/gnmiclient/gnmitest"
-	"datacenter-reconciler/internal/netbox"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient/gnmitest"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/netbox"
 )
 
 // The tests in this file run the controller against a gNMI server in the same process.

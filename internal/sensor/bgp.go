@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"datacenter-reconciler/internal/gnmiclient"
+	"github.com/Rodrick01/01-nre-orchestrator/internal/gnmiclient"
 )
 
 // sessionStatePath is the state of every BGP session of the default network instance in
