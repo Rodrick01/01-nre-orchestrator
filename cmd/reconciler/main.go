@@ -1,3 +1,5 @@
+// Command reconciler reads the fabric inventory from NetBox and reconciles every node
+// once.
 package main
 
 import (
@@ -13,42 +15,22 @@ import (
 )
 
 func main() {
-	// Logger SRE Standard
-	// Usamos formato JSON (slog.NewJSONHandler) nativo porque herramientas como
-	// Elasticsearch, Splunk o Datadog lo ingieren nativamente sin parseo grok pesado.
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
-	}))
-	slog.SetDefault(logger)
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-	// Contexto de Interrupción del SO (Graceful Shutdown)
-	// Si hacemos un kill -9 (SIGKILL) las conexiones TCP activas de Netbox quedan rotas (RST).
-	// Capturamos SIGTERM/SIGINT, cancelamos el context padre, lo que desencadena que
-	// todos los request HTTP/gRPC se aborten limpiamente con context.Canceled.
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	logger.InfoContext(ctx, "Iniciando Node Reconciler", slog.String("version", "v0.1.0"))
-
-	// 1. Carga de Variables de Entorno Segura (Fail-Fast)
-	// Fallará si falta NETBOX_URL y detendrá el arranque, evitando comportamientos inconsistentes.
-	cfg, err := config.LoadConfig()
+	cfg, err := config.Load()
 	if err != nil {
-		logger.ErrorContext(ctx, "Fallo fatal de configuracion inicial", slog.String("error", err.Error()))
+		logger.Error("invalid configuration", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
 
-	// 2. Dependency Injection Invertida
-	// Instanciamos abstracciones desde afuera para facilitar TestMocks.
-	nbClient := netbox.NewHTTPClient(cfg.NetboxURL, cfg.NetboxToken)
+	client := netbox.NewHTTPClient(cfg.NetboxURL, cfg.NetboxToken)
+	reconciler := engine.NewReconciler(logger, client, cfg.MaxWorkers, cfg.NodeTimeout)
 
-	orchEngine := engine.NewReconciler(logger, nbClient, cfg.MaxConcurrentWorkers)
-
-	// 3. Kickstart Motor Concurrente
-	if err := orchEngine.Run(ctx); err != nil {
-		logger.ErrorContext(ctx, "Motor de orquestacion fallo incomprensiblemente", slog.String("error", err.Error()))
+	if err := reconciler.Run(ctx); err != nil {
+		logger.Error("reconciliation failed", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
-
-	logger.InfoContext(ctx, "Apagado en frio finalizado con exito")
 }

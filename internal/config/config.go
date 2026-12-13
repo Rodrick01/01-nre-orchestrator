@@ -1,3 +1,4 @@
+// Package config reads the settings of the reconciler from the environment.
 package config
 
 import (
@@ -6,44 +7,38 @@ import (
 	"time"
 )
 
-// AppConfig agrupa todas las configuraciones globales inyectadas al orquestador.
-type AppConfig struct {
-	// Entorno NetBox
+const (
+	defaultMaxWorkers  = 20
+	defaultNodeTimeout = 45 * time.Second
+)
+
+// Config holds the settings of the reconciler.
+type Config struct {
 	NetboxURL   string
 	NetboxToken string
 
-	// Ajustes de SRE & Concurrencia
-	MaxConcurrentWorkers int
-	ExecutionTimeout     time.Duration
+	// MaxWorkers is how many nodes are reconciled at the same time.
+	MaxWorkers int
+
+	// NodeTimeout bounds the work on one node, so a node that hangs does not hold a
+	// worker forever.
+	NodeTimeout time.Duration
 }
 
-// LoadConfig lee las variables de entorno basándose en la metodología 12-Factor App.
-//
-// ¿Por qué no usamos flags o archivos JSON estáticos?
-// En entornos Cloud-Native (Nomad/Kubernetes), montar archivos de configuración
-// introduce latencia y complejiza los secretos. Las variables de entorno son inyectadas
-// de forma segura por el orquestador principal (Nomad Vault integration).
-// De este modo, la aplicación es inmutable y 100% portable.
-func LoadConfig() (*AppConfig, error) {
-	cfg := &AppConfig{
-		// Defaulting: Valores resilientes por defecto si no son alterados
-		MaxConcurrentWorkers: 20, // Paralelismo tope para no degradar NetBox
-		ExecutionTimeout:     30 * time.Second,
+// Load reads NETBOX_URL and NETBOX_TOKEN. Both are required.
+func Load() (*Config, error) {
+	cfg := &Config{
+		NetboxURL:   os.Getenv("NETBOX_URL"),
+		NetboxToken: os.Getenv("NETBOX_TOKEN"),
+		MaxWorkers:  defaultMaxWorkers,
+		NodeTimeout: defaultNodeTimeout,
 	}
 
-	url, ok := os.LookupEnv("NETBOX_URL")
-	if !ok || url == "" {
-		// Fail Fast pattern: Si falta la config crítica, la app muere inmediatamente al inicio
-		// en lugar de fallar silenciosamente 10 horas después en tiempo de ejecución.
-		return nil, errors.New("missing vital environment variable: NETBOX_URL")
+	if cfg.NetboxURL == "" {
+		return nil, errors.New("NETBOX_URL is not set")
 	}
-	cfg.NetboxURL = url
-
-	token, ok := os.LookupEnv("NETBOX_TOKEN")
-	if !ok || token == "" {
-		return nil, errors.New("missing vital environment variable: NETBOX_TOKEN")
+	if cfg.NetboxToken == "" {
+		return nil, errors.New("NETBOX_TOKEN is not set")
 	}
-	cfg.NetboxToken = token
-
 	return cfg, nil
 }
