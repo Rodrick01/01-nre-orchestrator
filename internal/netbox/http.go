@@ -30,6 +30,10 @@ type httpClient struct {
 
 // NewHTTPClient returns a Client for the NetBox at baseURL.
 func NewHTTPClient(baseURL, token string) Client {
+	return newHTTPClient(baseURL, token)
+}
+
+func newHTTPClient(baseURL, token string) *httpClient {
 	return &httpClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		token:   token,
@@ -202,8 +206,18 @@ func (hc *httpClient) newRequest(ctx context.Context, method, path string, query
 	return req, nil
 }
 
+// StatusError is an answer from NetBox with a status the client did not expect.
+type StatusError struct {
+	Code int
+	Body string // the start of the response body
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("NetBox answered HTTP %d: %s", e.Code, e.Body)
+}
+
 // statusError describes an unexpected status, with the start of the response body.
 func statusError(resp *http.Response) error {
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-	return fmt.Errorf("NetBox answered HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
+	return &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(snippet))}
 }
