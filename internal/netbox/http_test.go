@@ -16,8 +16,17 @@ import (
 func TestFetchDesiredStateWalksEveryPage(t *testing.T) {
 	var requests []*http.Request
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
 		w.Header().Set("Content-Type", "application/json")
+
+		// The roles are looked up before the devices.
+		if r.URL.Path == "/api/dcim/device-roles/" {
+			if slugs := r.URL.Query()["slug"]; strings.Join(slugs, ",") != "spine,leaf" {
+				t.Errorf("got role slugs %v, want spine and leaf", slugs)
+			}
+			io.WriteString(w, `{"count": 2, "next": null, "results": [{"id": 7, "slug": "spine"}, {"id": 9, "slug": "leaf"}]}`)
+			return
+		}
+		requests = append(requests, r)
 
 		switch r.URL.Query().Get("offset") {
 		case "0":
@@ -58,11 +67,59 @@ func TestFetchDesiredStateWalksEveryPage(t *testing.T) {
 	if first.URL.Path != "/api/dcim/devices/" {
 		t.Errorf("got path %q", first.URL.Path)
 	}
-	if roles := first.URL.Query()["role"]; strings.Join(roles, ",") != "spine,leaf" {
-		t.Errorf("got roles %v, want spine and leaf", roles)
+	if roles := first.URL.Query()["role_id"]; strings.Join(roles, ",") != "7,9" {
+		t.Errorf("got role IDs %v, want the IDs of spine and leaf", roles)
 	}
 	if first.Header.Get("Authorization") != "Token secret" {
 		t.Error("the token should travel in the Authorization header")
+	}
+}
+
+func TestFetchDesiredStateAsksOnlyForTheRolesThatExist(t *testing.T) {
+	// NetBox 3.7 answers 400 to a device filter on a role it does not have. This inventory
+	// has spines and no leaf role.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		switch r.URL.Path {
+		case "/api/dcim/device-roles/":
+			io.WriteString(w, `{"count": 1, "next": null, "results": [{"id": 7, "slug": "spine"}]}`)
+		case "/api/dcim/devices/":
+			if roles := r.URL.Query()["role_id"]; strings.Join(roles, ",") != "7" {
+				http.Error(w, `{"role_id": ["Select a valid choice."]}`, http.StatusBadRequest)
+				return
+			}
+			io.WriteString(w, `{"count": 1, "next": null, "results": [{"name": "spine1", "role": {"slug": "spine"}}]}`)
+		}
+	}))
+	defer server.Close()
+
+	states, err := NewHTTPClient(server.URL, "secret").FetchDesiredState(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(states) != 1 || states[0].Hostname != "spine1" {
+		t.Errorf("got %d devices, want spine1", len(states))
+	}
+}
+
+func TestFetchDesiredStateWithoutRolesFindsNothing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		if r.URL.Path != "/api/dcim/device-roles/" {
+			t.Errorf("unexpected request for %s: an empty NetBox has no devices to ask for", r.URL.Path)
+		}
+		io.WriteString(w, `{"count": 0, "next": null, "results": []}`)
+	}))
+	defer server.Close()
+
+	states, err := NewHTTPClient(server.URL, "secret").FetchDesiredState(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(states) != 0 {
+		t.Errorf("got %d devices, want none", len(states))
 	}
 }
 

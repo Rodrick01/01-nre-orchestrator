@@ -64,16 +64,40 @@ type page[T any] struct {
 	Results []T     `json:"results"`
 }
 
+// fabricRoles are the slugs of the device roles the reconciler works on.
+var fabricRoles = []string{"spine", "leaf"}
+
+// role is the part of a NetBox device role that the client uses.
+type role struct {
+	ID int `json:"id"`
+}
+
 // FetchDesiredState implements Client. It asks NetBox for the spines and the leaves and
 // walks every page of the answer.
+//
+// NetBox answers HTTP 400 to a device filter that names a role it does not have, which is
+// the case of an inventory without leaves, or of an empty one. So the roles are looked up
+// first and the devices are asked for by the roles that exist.
 func (hc *httpClient) FetchDesiredState(ctx context.Context) ([]*DeviceState, error) {
+	var roles page[role]
+	if err := hc.get(ctx, "/api/dcim/device-roles/", url.Values{"slug": fabricRoles}, &roles); err != nil {
+		return nil, fmt.Errorf("listing roles: %w", err)
+	}
+	if len(roles.Results) == 0 {
+		return nil, nil
+	}
+	roleIDs := make([]string, 0, len(roles.Results))
+	for _, r := range roles.Results {
+		roleIDs = append(roleIDs, strconv.Itoa(r.ID))
+	}
+
 	var states []*DeviceState
 
 	for offset := 0; ; {
 		query := url.Values{
-			"role":   {"spine", "leaf"},
-			"limit":  {strconv.Itoa(pageSize)},
-			"offset": {strconv.Itoa(offset)},
+			"role_id": roleIDs,
+			"limit":   {strconv.Itoa(pageSize)},
+			"offset":  {strconv.Itoa(offset)},
 		}
 
 		var devices page[device]
