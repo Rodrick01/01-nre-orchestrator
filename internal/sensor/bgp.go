@@ -40,7 +40,8 @@ type Event struct {
 	// the router.
 	State string `json:"state"`
 
-	// Time is when the router recorded the change.
+	// Time is when the router recorded the change. For a neighbor that was removed while
+	// no stream was open, the router reports no time: it is when the sensor found out.
 	Time time.Time `json:"time"`
 }
 
@@ -69,6 +70,10 @@ type BGPSessionSensor struct {
 	// synced is set once the first subscription has delivered its initial values. Until
 	// then a state is recorded without an event: it is not a change.
 	synced bool
+
+	// initial holds the peers that the current subscription has reported so far. It is nil
+	// once the subscription has delivered its initial values.
+	initial map[string]struct{}
 }
 
 // NewBGPSessionSensor returns a sensor for the router named target, reached with cfg.
@@ -104,6 +109,7 @@ func (s *BGPSessionSensor) Start(ctx context.Context, events chan<- Event) error
 	backoff := s.minBackoff
 	for {
 		received := false
+		s.beginSubscription()
 		err := client.Subscribe(ctx, []string{sessionStatePath}, func(notification gnmiclient.Notification) error {
 			received = true
 			for _, event := range s.record(ctx, notification) {
@@ -137,17 +143,56 @@ func (s *BGPSessionSensor) Start(ctx context.Context, events chan<- Event) error
 	}
 }
 
+// beginSubscription starts the list of the peers that a new stream reports before the
+// marker that ends its initial values.
+func (s *BGPSessionSensor) beginSubscription() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.initial = make(map[string]struct{})
+}
+
+// endOfInitialValues handles the marker that ends the initial values of a stream. On the
+// first stream it notes that the sensor now knows every session. On a later stream, a
+// peer that the sensor knew and the router did not report again was removed while no
+// stream was open. No delete comes for it, so it is reported here. The caller holds the
+// lock.
+func (s *BGPSessionSensor) endOfInitialValues(ctx context.Context) []Event {
+	reported := s.initial
+	s.initial = nil
+
+	if !s.synced {
+		s.synced = true
+		s.logger.InfoContext(ctx, "watching BGP sessions", slog.Int("sessions", len(s.states)))
+		return nil
+	}
+	if reported == nil {
+		return nil
+	}
+
+	var gone []string
+	for peer := range s.states {
+		if _, again := reported[peer]; !again {
+			gone = append(gone, peer)
+		}
+	}
+	sort.Strings(gone)
+
+	now := time.Now().UTC()
+	events := make([]Event, 0, len(gone))
+	for _, peer := range gone {
+		events = append(events, Event{Target: s.target, Peer: peer, Previous: s.states[peer], Time: now})
+		delete(s.states, peer)
+	}
+	return events
+}
+
 // record updates the known states with one notification and returns the changes.
 func (s *BGPSessionSensor) record(ctx context.Context, notification gnmiclient.Notification) []Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if notification.Sync {
-		if !s.synced {
-			s.synced = true
-			s.logger.InfoContext(ctx, "watching BGP sessions", slog.Int("sessions", len(s.states)))
-		}
-		return nil
+		return s.endOfInitialValues(ctx)
 	}
 
 	var events []Event
@@ -160,6 +205,9 @@ func (s *BGPSessionSensor) record(ctx context.Context, notification gnmiclient.N
 
 		previous, known := s.states[peer]
 		s.states[peer] = state
+		if s.initial != nil {
+			s.initial[peer] = struct{}{}
+		}
 		// SR Linux repeats a state it has already sent: only a difference is a change.
 		if previous == state || (!known && !s.synced) {
 			continue

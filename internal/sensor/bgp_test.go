@@ -170,6 +170,55 @@ func TestSensorSubscribesAgainAndReportsWhatItMissed(t *testing.T) {
 	waitForSubscribers(t, server, 1)
 }
 
+func TestSensorReportsANeighborRemovedWhileNoStreamWasOpen(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	sensor := NewBGPSessionSensor(logger, gnmiclient.Config{}, "spine1")
+	ctx := context.Background()
+
+	// subscription feeds the sensor what one stream sends first: the state of every peer
+	// the router has, and then the marker that ends the initial values.
+	subscription := func(peers ...string) []Event {
+		sensor.beginSubscription()
+		var events []Event
+		for _, peer := range peers {
+			events = append(events, sensor.record(ctx, gnmiclient.Notification{
+				Time:    time.Unix(1, 0),
+				Updates: []gnmiclient.Update{{Path: statePath(peer), Value: json.RawMessage(`"established"`)}},
+			})...)
+		}
+		return append(events, sensor.record(ctx, gnmiclient.Notification{Sync: true})...)
+	}
+
+	if events := subscription(leaf1, leaf2); len(events) != 0 {
+		t.Fatalf("got %+v, want no event for the sessions the router had at the start", events)
+	}
+
+	// The second stream does not report leaf1: the neighbor was removed while no stream
+	// was open, so the router never sent a delete for it.
+	events := subscription(leaf2)
+	if len(events) != 1 {
+		t.Fatalf("got %+v, want one event", events)
+	}
+	removed := events[0]
+	if removed.Target != "spine1" || removed.Peer != leaf1 || removed.Previous != "established" || removed.State != "" {
+		t.Errorf("got %+v, want the removed neighbor with no state", removed)
+	}
+	if removed.Time.IsZero() {
+		t.Error("the event should carry the time the sensor found out")
+	}
+	if !removed.SessionLost() {
+		t.Error("removing a neighbor whose session was up loses the session")
+	}
+	if sessions := sensor.Sessions(); len(sessions) != 1 || sessions[leaf2] != "established" {
+		t.Errorf("got %v, want only the session that is still there", sessions)
+	}
+
+	// A third stream that reports the same peers has nothing to say.
+	if events := subscription(leaf2); len(events) != 0 {
+		t.Errorf("got %+v, want no event when nothing changed", events)
+	}
+}
+
 func TestSessionsReturnsTheLastStateOfEveryPeer(t *testing.T) {
 	server := gnmitest.Start(t)
 	server.SetState(statePath(leaf1), "established")
