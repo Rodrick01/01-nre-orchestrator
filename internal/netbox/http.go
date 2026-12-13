@@ -23,20 +23,20 @@ type httpClient struct {
 // endpoint: GET /api/dcim/devices/
 //
 // ¿Por qué definimos la estructura así y no usamos structs genéricos dinámicos (map[string]interface{})?
-// 1. Memory Safety: Usar map[string]interface{} dispara "Heap Allocations" inmensas en Go,
-//    causando ciclos salvajes en el Garbage Collector.
-// 2. Type Safety: Si NetBox cambia el schema y borra un campo, uncast de maps crashea (Panic).
-//    Definiendo structs estrictos ganamos robustez a nivel de compilación. Las tags de JSON mapean.
+//  1. Memory Safety: Usar map[string]interface{} dispara "Heap Allocations" inmensas en Go,
+//     causando ciclos salvajes en el Garbage Collector.
+//  2. Type Safety: Si NetBox cambia el schema y borra un campo, uncast de maps crashea (Panic).
+//     Definiendo structs estrictos ganamos robustez a nivel de compilación. Las tags de JSON mapean.
 type NetboxDeviceResponse struct {
-	Count    int           `json:"count"`
-	Next     *string       `json:"next"`
-	Previous *string       `json:"previous"`
+	Count    int            `json:"count"`
+	Next     *string        `json:"next"`
+	Previous *string        `json:"previous"`
 	Results  []NetboxDevice `json:"results"`
 }
 
 type NetboxDevice struct {
-	ID       int    `json:"id"`
-	Name     string `json:"name"`
+	ID         int    `json:"id"`
+	Name       string `json:"name"`
 	DeviceRole struct {
 		Slug string `json:"slug"`
 	} `json:"device_role"`
@@ -154,12 +154,12 @@ func (hc *httpClient) EnsureLoopbackExists(ctx context.Context, hostname string,
 		Status:      "active",
 		Description: fmt.Sprintf("Auto-Provisioned Loopback for %s via IPAM Reconciler", hostname),
 	}
-	
+
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("falla serializando IPAMRequest a JSON: %w", err)
 	}
-	
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/api/ipam/ip-addresses/", hc.baseURL), bytes.NewBuffer(body))
 	if err != nil {
 		return fmt.Errorf("falla construyendo Http Request IPAM: %w", err)

@@ -41,7 +41,7 @@ func main() {
 	// 2. Dependency Injection Invertida
 	// Instanciamos abstracciones desde afuera para facilitar TestMocks.
 	nbClient := netbox.NewHTTPClient(cfg.NetboxURL, cfg.NetboxToken)
-	
+
 	orchEngine := engine.NewReconciler(logger, nbClient, cfg.MaxConcurrentWorkers)
 
 	// 3. Kickstart Motor Concurrente

@@ -24,8 +24,8 @@ func NewConsensusEngine(logger *slog.Logger, thinker, auditor LLMProvider) *Cons
 // GenerateAutonomousRemediation ejecuta la arquitectura "Dual LLM Verification".
 // Pide una solución, la verifica con la otra IA y devuelve el JSON YANG final.
 func (ce *ConsensusEngine) GenerateAutonomousRemediation(ctx context.Context, networkContext string) (string, error) {
-	ce.logger.InfoContext(ctx, "Iniciando consenso AI Multi-Cloud", 
-		slog.String("thinker", ce.thinker.Name()), 
+	ce.logger.InfoContext(ctx, "Iniciando consenso AI Multi-Cloud",
+		slog.String("thinker", ce.thinker.Name()),
 		slog.String("auditor", ce.auditor.Name()),
 	)
 
@@ -38,7 +38,7 @@ Solo devuelve el JSON puro, sin markdown ni explicaciones.`, networkContext)
 	if err != nil {
 		return "", fmt.Errorf("la IA primaria [%s] falló al pensar: %w", ce.thinker.Name(), err)
 	}
-	
+
 	ce.logger.DebugContext(ctx, "Propuesta generada por IA primaria", slog.String("payload_len", fmt.Sprintf("%d bytes", len(proposedYANG))))
 
 	// FASE 2: Auditoría (Auditor)

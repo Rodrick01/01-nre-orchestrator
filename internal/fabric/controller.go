@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	
+
 	"datacenter-reconciler/internal/netbox"
 )
 
@@ -55,14 +55,14 @@ func (c *GNMIController) ReconcileNode(ctx context.Context, state *netbox.Device
 
 // ApplyAutonomousYANG es invocado por el AICO (AI Consensus Orchestrator) para inyectar YANG crudo.
 func (c *GNMIController) ApplyAutonomousYANG(ctx context.Context, jsonPayload []byte) error {
-	c.logger.InfoContext(ctx, "Inyectando Payload YANG generado autónomamente por Consenso IA", 
+	c.logger.InfoContext(ctx, "Inyectando Payload YANG generado autónomamente por Consenso IA",
 		slog.String("target", c.target),
 		slog.Int("bytes", len(jsonPayload)),
 	)
-	
+
 	// En producción:
 	// client.Set(ctx, &gnmi.SetRequest{Update: []gnmi.Update{... // Deserializado del jsonPayload}})
-	
+
 	return nil
 }
 

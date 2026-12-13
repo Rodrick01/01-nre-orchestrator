@@ -80,6 +80,6 @@ func (p *ClaudeProvider) Ask(ctx context.Context, prompt string) (string, error)
 		return "", fmt.Errorf("formato de respuesta inesperado de Claude")
 	}
 	firstBlock := contentArr[0].(map[string]interface{})
-	
+
 	return fmt.Sprintf("%v", firstBlock["text"]), nil
 }

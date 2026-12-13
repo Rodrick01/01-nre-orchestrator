@@ -81,6 +81,6 @@ func (p *GPTProvider) Ask(ctx context.Context, prompt string) (string, error) {
 	}
 	firstChoice := choices[0].(map[string]interface{})
 	messageContent := firstChoice["message"].(map[string]interface{})
-	
+
 	return fmt.Sprintf("%v", messageContent["content"]), nil
 }

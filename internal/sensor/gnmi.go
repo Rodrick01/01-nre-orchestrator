@@ -29,7 +29,7 @@ func (s *GNMIStreamSensor) Start(ctx context.Context, events chan<- NetworkEvent
 		return ctx.Err()
 	case <-timer.C:
 		s.logger.WarnContext(ctx, "gNMI Update: BGP Session flapped")
-		
+
 		events <- NetworkEvent{
 			Source:      "gNMI_ControlPlane_Sensor",
 			Severity:    "HIGH",

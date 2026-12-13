@@ -14,9 +14,9 @@ import (
 
 // Reconciler es el orquestador maestro (Control Plane).
 type Reconciler struct {
-	logger        *slog.Logger
-	netboxClient  netbox.Client
-	maxWorkers    int
+	logger       *slog.Logger
+	netboxClient netbox.Client
+	maxWorkers   int
 }
 
 // NewReconciler inyecta las dependencias necesarias.
@@ -31,7 +31,7 @@ func NewReconciler(logger *slog.Logger, nb netbox.Client, maxConcurrent int) *Re
 // Run comienza el flujo completo del orquestador adoptando un patron Fan-Out Fan-In.
 //
 // Patrón de Concurrencia "Fan-Out / Fan-In" (Worker Pool Dinámico):
-// ¿Por qué lanzamos goroutines concurrentes? 
+// ¿Por qué lanzamos goroutines concurrentes?
 // Al interactuar con el I/O de red de 200 switches L3 por gRPC, procesarlos secuencialmente
 // tomaría demasiados minutos. Goroutines proveen Thread-Safety y escalabilidad I/O.
 // Limitamos el nivel máximo de workers pasándolos de a lotes o usando un semaforo limitante (chan struct{}).
@@ -56,7 +56,7 @@ func (r *Reconciler) Run(ctx context.Context) error {
 
 	for _, dev := range devices {
 		wg.Add(1) // Registramos el trabajo
-		
+
 		// Inyección de goroutine anónima atada a la iteración dinámica.
 		// ¡IMPORTANTE!: En arquitecturas concurrentes, siempre aislar las variables de loop pasándolas como valor explícito `d`
 		// (Nota: Go 1.22 soluciona la semántica del cierre de loops de forma nativa, pero es cultura SRE dejarlo explícito).
@@ -80,7 +80,7 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	// Fan-In: Esperamos aquí congelados hasta que todos los workers reporten Done().
 	wg.Wait()
 	r.logger.InfoContext(ctx, "Reconciliación de todo el datacenter completada.")
-	
+
 	return nil
 }
 

@@ -30,7 +30,7 @@ func (s *EBPFSensor) Start(ctx context.Context, events chan<- NetworkEvent) erro
 		return ctx.Err()
 	case <-timer.C:
 		s.logger.WarnContext(ctx, "eBPF Map Alert: Volumetric spike detected")
-		
+
 		// Inyectamos el evento al pipeline de telemetría (Fan-In)
 		events <- NetworkEvent{
 			Source:      "eBPF_XDP_Sensor",
